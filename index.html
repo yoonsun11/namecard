@@ -288,6 +288,34 @@
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+  /* ---------- Weather badge (top-right of card, Open-Meteo) ---------- */
+  .weather {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 8px;
+    border-radius: 999px;
+    background: #f6f6f8;
+    font-size: 0.95rem;
+    font-weight: 700;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateY(-6px) scale(.9);
+    transition: opacity .5s var(--ease-out), transform .5s var(--ease-back);
+  }
+  .weather.show { opacity: 1; transform: none; }
+  .weather .icon {
+    font-size: 1.25rem;
+    line-height: 1;
+    display: inline-block;
+    animation: bob 3s ease-in-out infinite;
+  }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-3px); }
+  }
+
   /* ---------- Quote of the moment (from API) ---------- */
   .quote {
     position: relative;
@@ -398,6 +426,9 @@
       <div class="top">
         <img src="logo.png" alt="평촌아이티 로고">
         <span class="company">평촌아이티</span>
+        <div class="weather" id="weather" role="img" aria-label="현재 날씨">
+          <span class="icon" id="wIcon"></span><span id="wTemp"></span>
+        </div>
       </div>
 
       <div class="person">
@@ -542,6 +573,68 @@
       s.addEventListener('animationend', () => s.remove());
     });
   });
+
+  /* ---------- Weather (Open-Meteo, no API key) ---------- */
+  const DEFAULT_POS = { lat: 37.39, lon: 126.95 }; // 평촌(안양) — used if location is unavailable
+  const weatherEl = document.getElementById('weather');
+  const wIcon = document.getElementById('wIcon');
+  const wTemp = document.getElementById('wTemp');
+  let weatherPos = null;
+
+  // WMO weather code → [day icon, night icon, description]
+  function weatherInfo(code, isDay) {
+    const table = [
+      [[0],          '☀️', '🌙', '맑음'],
+      [[1],          '🌤️', '🌙', '대체로 맑음'],
+      [[2],          '⛅', '☁️', '구름 조금'],
+      [[3],          '☁️', '☁️', '흐림'],
+      [[45, 48],     '🌫️', '🌫️', '안개'],
+      [[51, 53, 55, 56, 57], '🌦️', '🌧️', '이슬비'],
+      [[61, 63, 65, 66, 67], '🌧️', '🌧️', '비'],
+      [[71, 73, 75, 77],     '🌨️', '🌨️', '눈'],
+      [[80, 81, 82], '🌦️', '🌧️', '소나기'],
+      [[85, 86],     '🌨️', '🌨️', '소낙눈'],
+      [[95, 96, 99], '⛈️', '⛈️', '뇌우'],
+    ];
+    const row = table.find(([codes]) => codes.includes(code)) || [[], '🌡️', '🌡️', '날씨'];
+    return { icon: isDay ? row[1] : row[2], desc: row[3] };
+  }
+
+  function getPosition() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(DEFAULT_POS);
+      navigator.geolocation.getCurrentPosition(
+        (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
+        () => resolve(DEFAULT_POS),
+        { timeout: 8000, maximumAge: 30 * 60 * 1000 }
+      );
+    });
+  }
+
+  async function loadWeather() {
+    try {
+      weatherPos = weatherPos || await getPosition();
+      const url = 'https://api.open-meteo.com/v1/forecast'
+        + `?latitude=${weatherPos.lat.toFixed(4)}&longitude=${weatherPos.lon.toFixed(4)}`
+        + '&current=temperature_2m,weather_code,is_day&timezone=auto';
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const { current } = await res.json();
+      const { icon, desc } = weatherInfo(current.weather_code, current.is_day === 1);
+      const temp = Math.round(current.temperature_2m);
+      wIcon.textContent = icon;
+      wTemp.textContent = `${temp}°`;
+      weatherEl.setAttribute('aria-label', `현재 날씨 ${desc}, ${temp}도`);
+      weatherEl.title = desc;
+      weatherEl.classList.add('show');
+    } catch {
+      // Weather is decorative: on failure keep the badge hidden
+    }
+  }
+
+  // Start after the card entrance so the badge pops in on a settled card
+  setTimeout(loadWeather, 1200);
+  setInterval(loadWeather, 15 * 60 * 1000); // refresh every 15 minutes
 
   /* ---------- Quote from API ---------- */
   const QUOTE_API = 'https://kradvice-pitca.vercel.app/api/advice';
